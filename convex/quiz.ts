@@ -45,7 +45,7 @@ async function rankTrack(
     const wrongA = ra.lastCorrect === false ? 0 : 1
     const wrongB = rb.lastCorrect === false ? 0 : 1
     if (wrongA !== wrongB) return wrongA - wrongB
-    return ra.lastSeenDate.localeCompare(rb.lastSeenDate) || (ra.lastSeenAt ?? 0) - (rb.lastSeenAt ?? 0)
+    return (ra.lastSeenAt ?? Date.parse(ra.lastSeenDate)) - (rb.lastSeenAt ?? Date.parse(rb.lastSeenDate))
   })
 
   const chosen = new Set<Id<'questions'>>()
@@ -68,14 +68,14 @@ async function rankTrack(
   }
 }
 
-async function pickQuestions(ctx: MutationCtx, userId: Id<'users'>) {
+async function pickQuestions(ctx: MutationCtx, userId: Id<'users'>, exclude: Set<Id<'questions'>>) {
   const picked: Id<'questions'>[] = []
   const spareUnseen: Id<'questions'>[] = []
   const spareSeen: Id<'questions'>[] = []
   let shortfall = 0
 
   for (const track of TRACKS) {
-    const ranked = await rankTrack(ctx, userId, track.id, track.perQuiz)
+    const ranked = await rankTrack(ctx, userId, track.id, track.perQuiz, exclude)
     shortfall += track.perQuiz - ranked.chosen.length
     picked.push(...ranked.chosen)
     spareUnseen.push(...ranked.spareUnseen)
@@ -202,7 +202,11 @@ async function ensureDaily(ctx: MutationCtx, user: Doc<'users'>) {
   const [existing] = await quizzesOn(ctx, user._id, date)
   if (existing) return existing
 
-  const questionIds = await pickQuestions(ctx, user._id)
+  const running = await ctx.db
+    .query('quizzes')
+    .withIndex('by_user_status', (q) => q.eq('userId', user._id).eq('status', 'in_progress'))
+    .collect()
+  const questionIds = await pickQuestions(ctx, user._id, new Set(running.flatMap((q) => q.questionIds)))
   if (questionIds.length === 0) throw new Error('The question bank is empty. Run the seed first.')
   const quizId = await ctx.db.insert('quizzes', {
     userId: user._id,

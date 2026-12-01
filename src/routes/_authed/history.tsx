@@ -86,7 +86,8 @@ function HistoryPage() {
         <Link to="/" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary">
           Go to today's quiz <ArrowRightIcon className="size-4" />
         </Link>
-        <div className="mt-10 text-left">
+        <div className="mt-10 space-y-8 text-left">
+          <BankCoverage bank={bank} />
           <TopicQuizList quizzes={data.topicQuizzes} />
         </div>
       </div>
@@ -209,6 +210,28 @@ function HistoryPage() {
 
       <TopicQuizList quizzes={data.topicQuizzes} />
     </div>
+  )
+}
+
+type Bank = NonNullable<ReturnType<typeof useQuery<typeof api.stats.history>>>['bank']
+
+function BankCoverage({ bank }: { bank: Bank }) {
+  const seen = bank.filter((b) => b.seen > 0)
+  if (seen.length === 0) return null
+  return (
+    <section>
+      <h2 className="mb-3 text-base font-semibold">Questions seen</h2>
+      <div className="space-y-2 rounded-2xl border bg-card p-4">
+        {seen.map((b) => (
+          <div key={b.track} className="flex items-center justify-between gap-2 text-sm">
+            <TrackChip track={b.track} />
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {b.seen} of {b.total}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 
