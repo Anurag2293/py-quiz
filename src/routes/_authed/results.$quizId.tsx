@@ -4,7 +4,7 @@ import { CheckCircle2Icon, CircleDashedIcon, ClockIcon, LightbulbIcon, XCircleIc
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
-import { TRACKS } from '../../../convex/lib/tracks'
+import { TRACKS, trackLabel } from '../../../convex/lib/tracks'
 import { OptionList, QuestionBody, QuestionHeader } from '@/components/QuestionCard'
 import type { QuestionView } from '@/components/QuestionCard'
 import { RichText } from '@/components/RichText'
@@ -12,6 +12,7 @@ import { ScoreRing } from '@/components/ScoreRing'
 import { FullPageSpinner } from '@/components/Spinner'
 import { TrackChip } from '@/components/TrackChip'
 import { RetryButton } from '@/components/RetryButton'
+import { TopicQuizButton } from '@/components/TopicQuizButton'
 import { formatDate, formatDuration, pct, useToday } from '@/lib/format'
 import { TRACK_COLORS } from '@/lib/tracks-ui'
 import { cn } from '@/lib/utils'
@@ -62,11 +63,16 @@ function ResultsPage() {
     <div className="space-y-8">
       <section className="rounded-2xl border bg-card p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {data.track && <TrackChip track={data.track} />}
             {formatDate(data.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
             {data.attempt > 1 && ` · Retry ${data.attempt - 1}`}
           </p>
-          {data.date === today && <RetryButton quizId={data._id} />}
+          {data.track ? (
+            <TopicQuizButton track={data.track} label={`Another ${trackLabel(data.track)} quiz`} variant="outline" />
+          ) : (
+            data.date === today && <RetryButton quizId={data._id} />
+          )}
         </div>
         {data.attempts.length > 1 && (
           <div className="mt-3 flex flex-wrap gap-1.5 text-sm">
@@ -108,37 +114,39 @@ function ResultsPage() {
         )}
       </section>
 
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">By track</h2>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {TRACKS.map((t) => {
-            const s = data.trackStats?.find((x) => x.track === t.id)
-            if (!s) return null
-            const p = pct(s.correct, s.total)
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTrack(track === t.id ? null : t.id)}
-                className={cn(
-                  'rounded-xl border bg-card p-3 text-left transition-colors hover:bg-accent/40',
-                  track === t.id && 'border-primary ring-1 ring-primary',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <TrackChip track={t.id} />
-                  <span className="tabular-nums text-muted-foreground">
-                    {s.correct}/{s.total} · {p}%
-                  </span>
-                </div>
-                <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full" style={{ width: `${p}%`, background: TRACK_COLORS[t.id]?.bar }} />
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      </section>
+      {!data.track && (
+        <section>
+          <h2 className="mb-3 text-lg font-semibold">By track</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {TRACKS.map((t) => {
+              const s = data.trackStats?.find((x) => x.track === t.id)
+              if (!s) return null
+              const p = pct(s.correct, s.total)
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTrack(track === t.id ? null : t.id)}
+                  className={cn(
+                    'rounded-xl border bg-card p-3 text-left transition-colors hover:bg-accent/40',
+                    track === t.id && 'border-primary ring-1 ring-primary',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <TrackChip track={t.id} />
+                    <span className="tabular-nums text-muted-foreground">
+                      {s.correct}/{s.total} · {p}%
+                    </span>
+                  </div>
+                  <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full" style={{ width: `${p}%`, background: TRACK_COLORS[t.id]?.bar }} />
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

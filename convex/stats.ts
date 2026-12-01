@@ -13,7 +13,7 @@ export const history = query({
       .withIndex('by_user_status', (q) => q.eq('userId', user._id).eq('status', 'submitted'))
       .collect()
     const attempts = quizzes
-      .filter((q) => !isRetry(q))
+      .filter((q) => !isRetry(q) && !q.track)
       .map((q) => ({
         _id: q._id,
         date: q.date,
@@ -25,6 +25,20 @@ export const history = query({
         trackStats: q.trackStats ?? [],
       }))
       .sort((a, b) => a.date.localeCompare(b.date))
+
+    const topicQuizzes = quizzes
+      .filter((q) => q.track)
+      .map((q) => ({
+        _id: q._id,
+        date: q.date,
+        track: q.track!,
+        score: q.score ?? 0,
+        total: q.questionIds.length,
+        durationSec: q.durationSec ?? 0,
+        autoSubmitted: q.autoSubmitted ?? false,
+        submittedAt: q.submittedAt ?? 0,
+      }))
+      .sort((a, b) => b.submittedAt - a.submittedAt)
 
     const bank = await Promise.all(
       TRACKS.map(async (t) => {
@@ -42,6 +56,6 @@ export const history = query({
       }),
     )
 
-    return { attempts, bank }
+    return { attempts, topicQuizzes, bank }
   },
 })

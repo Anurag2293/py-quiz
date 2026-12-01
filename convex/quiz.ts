@@ -1,9 +1,10 @@
 import { v } from 'convex/values'
+import { trackValidator } from './schema'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation, mutation, query } from './_generated/server'
 import type { MutationCtx, QueryCtx } from './_generated/server'
-import { TRACKS, dateInTimezone, difficultyTargets } from './lib/tracks'
+import { QUESTIONS_PER_QUIZ, TRACKS, dateInTimezone, difficultyTargets, trackLabel } from './lib/tracks'
 import type { Difficulty, TrackId } from './lib/tracks'
 import { currentUser, requireUser } from './users'
 
@@ -18,50 +19,70 @@ function shuffle<T>(items: T[]): T[] {
   return a
 }
 
-async function pickQuestions(ctx: MutationCtx, userId: Id<'users'>) {
+async function rankTrack(
+  ctx: MutationCtx,
+  userId: Id<'users'>,
+  track: TrackId,
+  count: number,
+  exclude: Set<Id<'questions'>> = new Set(),
+) {
+  const pool = (
+    await ctx.db
+      .query('questions')
+      .withIndex('by_track', (q) => q.eq('track', track).eq('active', true))
+      .collect()
+  ).filter((q) => !exclude.has(q._id))
+  const seenRows = await ctx.db
+    .query('seen')
+    .withIndex('by_user_track', (q) => q.eq('userId', userId).eq('track', track))
+    .collect()
+  const seenById = new Map(seenRows.map((r) => [r.questionId, r]))
+
+  const unseen = shuffle(pool.filter((q) => !seenById.has(q._id)))
+  const seen = shuffle(pool.filter((q) => seenById.has(q._id))).sort((a, b) => {
+    const ra = seenById.get(a._id)!
+    const rb = seenById.get(b._id)!
+    const wrongA = ra.lastCorrect === false ? 0 : 1
+    const wrongB = rb.lastCorrect === false ? 0 : 1
+    if (wrongA !== wrongB) return wrongA - wrongB
+    if (ra.lastSeenAt !== undefined && rb.lastSeenAt !== undefined) return ra.lastSeenAt - rb.lastSeenAt
+    if (ra.lastSeenAt !== undefined) return 1
+    if (rb.lastSeenAt !== undefined) return -1
+    return ra.lastSeenDate.localeCompare(rb.lastSeenDate)
+  })
+
+  const chosen = new Set<Id<'questions'>>()
+  const targets = difficultyTargets(count)
+  for (const d of ['hard', 'medium', 'easy'] as Difficulty[]) {
+    for (const q of unseen.filter((x) => x.difficulty === d).slice(0, targets[d])) chosen.add(q._id)
+  }
+  for (const q of unseen) {
+    if (chosen.size >= count) break
+    chosen.add(q._id)
+  }
+  for (const q of seen) {
+    if (chosen.size >= count) break
+    chosen.add(q._id)
+  }
+  return {
+    chosen: [...chosen],
+    spareUnseen: unseen.filter((q) => !chosen.has(q._id)).map((q) => q._id),
+    spareSeen: seen.filter((q) => !chosen.has(q._id)).map((q) => q._id),
+  }
+}
+
+async function pickQuestions(ctx: MutationCtx, userId: Id<'users'>, exclude: Set<Id<'questions'>>) {
   const picked: Id<'questions'>[] = []
   const spareUnseen: Id<'questions'>[] = []
   const spareSeen: Id<'questions'>[] = []
   let shortfall = 0
 
   for (const track of TRACKS) {
-    const pool = await ctx.db
-      .query('questions')
-      .withIndex('by_track', (q) => q.eq('track', track.id).eq('active', true))
-      .collect()
-    const seenRows = await ctx.db
-      .query('seen')
-      .withIndex('by_user_track', (q) => q.eq('userId', userId).eq('track', track.id))
-      .collect()
-    const seenById = new Map(seenRows.map((r) => [r.questionId, r]))
-
-    const unseen = shuffle(pool.filter((q) => !seenById.has(q._id)))
-    const seen = shuffle(pool.filter((q) => seenById.has(q._id))).sort((a, b) => {
-      const ra = seenById.get(a._id)!
-      const rb = seenById.get(b._id)!
-      const wrongA = ra.lastCorrect === false ? 0 : 1
-      const wrongB = rb.lastCorrect === false ? 0 : 1
-      if (wrongA !== wrongB) return wrongA - wrongB
-      return ra.lastSeenDate.localeCompare(rb.lastSeenDate)
-    })
-
-    const chosen = new Set<Id<'questions'>>()
-    const targets = difficultyTargets(track.perQuiz)
-    for (const d of ['hard', 'medium', 'easy'] as Difficulty[]) {
-      for (const q of unseen.filter((x) => x.difficulty === d).slice(0, targets[d])) chosen.add(q._id)
-    }
-    for (const q of unseen) {
-      if (chosen.size >= track.perQuiz) break
-      chosen.add(q._id)
-    }
-    for (const q of seen) {
-      if (chosen.size >= track.perQuiz) break
-      chosen.add(q._id)
-    }
-    shortfall += track.perQuiz - chosen.size
-    picked.push(...chosen)
-    spareUnseen.push(...unseen.filter((q) => !chosen.has(q._id)).map((q) => q._id))
-    spareSeen.push(...seen.filter((q) => !chosen.has(q._id)).map((q) => q._id))
+    const ranked = await rankTrack(ctx, userId, track.id, track.perQuiz, exclude)
+    shortfall += track.perQuiz - ranked.chosen.length
+    picked.push(...ranked.chosen)
+    spareUnseen.push(...ranked.spareUnseen)
+    spareSeen.push(...ranked.spareSeen)
   }
 
   if (shortfall > 0) {
@@ -113,6 +134,7 @@ async function finalize(ctx: MutationCtx, quiz: Doc<'quizzes'>, responses: numbe
     if (row) {
       await ctx.db.patch(row._id, {
         lastSeenDate: quiz.date,
+        lastSeenAt: now,
         timesSeen: row.timesSeen + 1,
         timesCorrect: row.timesCorrect + (correct[i] ? 1 : 0),
         lastCorrect: correct[i],
@@ -123,6 +145,7 @@ async function finalize(ctx: MutationCtx, quiz: Doc<'quizzes'>, responses: numbe
         questionId: q._id,
         track: q.track,
         lastSeenDate: quiz.date,
+        lastSeenAt: now,
         timesSeen: 1,
         timesCorrect: correct[i] ? 1 : 0,
         lastCorrect: correct[i],
@@ -147,7 +170,7 @@ async function quizzesOn(ctx: QueryCtx, userId: Id<'users'>, date: string) {
     .query('quizzes')
     .withIndex('by_user_date', (q) => q.eq('userId', userId).eq('date', date))
     .collect()
-  return all.sort((a, b) => (a.attempt ?? 1) - (b.attempt ?? 1))
+  return all.filter((q) => !q.track).sort((a, b) => (a.attempt ?? 1) - (b.attempt ?? 1))
 }
 
 async function begin(ctx: MutationCtx, quizId: Id<'quizzes'>, timerMinutes: number) {
@@ -164,6 +187,7 @@ function summary(quiz: Doc<'quizzes'>) {
     _id: quiz._id,
     date: quiz.date,
     attempt: quiz.attempt ?? 1,
+    track: quiz.track ?? null,
     status: quiz.status,
     total: quiz.questionIds.length,
     answered: quiz.responses.filter((r) => r.length > 0).length,
@@ -176,25 +200,34 @@ function summary(quiz: Doc<'quizzes'>) {
   }
 }
 
+async function ensureDaily(ctx: MutationCtx, user: Doc<'users'>) {
+  const date = dateInTimezone(Date.now(), user.timezone)
+  const [existing] = await quizzesOn(ctx, user._id, date)
+  if (existing) return existing
+
+  const running = await ctx.db
+    .query('quizzes')
+    .withIndex('by_user_status', (q) => q.eq('userId', user._id).eq('status', 'in_progress'))
+    .collect()
+  const questionIds = await pickQuestions(ctx, user._id, new Set(running.flatMap((q) => q.questionIds)))
+  if (questionIds.length === 0) throw new Error('The question bank is empty. Run the seed first.')
+  const quizId = await ctx.db.insert('quizzes', {
+    userId: user._id,
+    date,
+    questionIds,
+    status: 'ready',
+    responses: questionIds.map(() => []),
+    flagged: [],
+  })
+  return (await ctx.db.get(quizId))!
+}
+
 export const ensureToday = mutation({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx)
-    const date = dateInTimezone(Date.now(), user.timezone)
-    const [existing] = await quizzesOn(ctx, user._id, date)
-    if (existing) return { quizId: existing._id, date }
-
-    const questionIds = await pickQuestions(ctx, user._id)
-    if (questionIds.length === 0) throw new Error('The question bank is empty. Run the seed first.')
-    const quizId = await ctx.db.insert('quizzes', {
-      userId: user._id,
-      date,
-      questionIds,
-      status: 'ready',
-      responses: questionIds.map(() => []),
-      flagged: [],
-    })
-    return { quizId, date }
+    const daily = await ensureDaily(ctx, user)
+    return { quizId: daily._id, date: daily.date }
   },
 })
 
@@ -238,6 +271,7 @@ export const retry = mutation({
   args: { quizId: v.id('quizzes') },
   handler: async (ctx, { quizId }) => {
     const { user, quiz } = await ownQuiz(ctx, quizId)
+    if (quiz.track) throw new Error('Topic quizzes are not retried. Start a new one instead.')
     const today = dateInTimezone(Date.now(), user.timezone)
     if (quiz.date !== today) throw new Error("Only today's quiz can be retried.")
     const all = await quizzesOn(ctx, user._id, today)
@@ -258,6 +292,40 @@ export const retry = mutation({
     })
     await begin(ctx, retryId, user.timerMinutes)
     return retryId
+  },
+})
+
+export const startTopic = mutation({
+  args: { track: trackValidator },
+  handler: async (ctx, { track }) => {
+    const user = await requireUser(ctx)
+    const running = await ctx.db
+      .query('quizzes')
+      .withIndex('by_user_status', (q) => q.eq('userId', user._id).eq('status', 'in_progress'))
+      .collect()
+    const now = Date.now()
+    for (const q of running) if ((q.deadline ?? 0) + SUBMIT_GRACE_MS < now) await finalize(ctx, q, q.responses, true)
+    const open = running.filter((q) => (q.deadline ?? 0) + SUBMIT_GRACE_MS >= now)
+    const sameTrack = open.find((q) => q.track === track)
+    if (sameTrack && (sameTrack.deadline ?? 0) > now) return sameTrack._id
+    if (sameTrack) throw new Error(`Your last ${trackLabel(track)} quiz is still being submitted. Try again in a moment.`)
+
+    const daily = await ensureDaily(ctx, user)
+    const exclude = new Set([...daily.questionIds, ...open.flatMap((q) => q.questionIds)])
+    const ranked = await rankTrack(ctx, user._id, track, QUESTIONS_PER_QUIZ, exclude)
+    const questionIds = shuffle(ranked.chosen)
+    if (questionIds.length === 0) throw new Error('This topic has no questions yet.')
+    const quizId = await ctx.db.insert('quizzes', {
+      userId: user._id,
+      date: daily.date,
+      track,
+      questionIds,
+      status: 'ready',
+      responses: questionIds.map(() => []),
+      flagged: [],
+    })
+    await begin(ctx, quizId, user.timerMinutes)
+    return quizId
   },
 })
 
@@ -347,7 +415,7 @@ export const review = query({
     if (quiz.status !== 'submitted')
       return { ...summary(quiz), questions: [], responses: null, correct: null, attempts: [] }
     const questions = await Promise.all(quiz.questionIds.map((id) => ctx.db.get(id)))
-    const attempts = (await quizzesOn(ctx, user._id, quiz.date)).map((q) => ({
+    const attempts = (quiz.track ? [] : await quizzesOn(ctx, user._id, quiz.date)).map((q) => ({
       _id: q._id,
       attempt: q.attempt ?? 1,
       status: q.status,

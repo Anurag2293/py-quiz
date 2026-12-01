@@ -79,13 +79,19 @@ function HistoryPage() {
   if (attempts.length === 0) {
     return (
       <div className="mx-auto max-w-md py-20 text-center">
-        <h1 className="text-xl font-semibold">No quizzes yet</h1>
+        <h1 className="text-xl font-semibold">
+          {data.topicQuizzes.length ? 'No daily quizzes yet' : 'No quizzes yet'}
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Finish today's quiz and your scores, streaks and weakest tracks will appear here.
         </p>
         <Link to="/" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary">
           Go to today's quiz <ArrowRightIcon className="size-4" />
         </Link>
+        <div className="mt-10 space-y-8 text-left">
+          <BankCoverage bank={bank} />
+          <TopicQuizList quizzes={data.topicQuizzes} />
+        </div>
       </div>
     )
   }
@@ -203,7 +209,65 @@ function HistoryPage() {
           ))}
         </div>
       </section>
+
+      <TopicQuizList quizzes={data.topicQuizzes} />
     </div>
+  )
+}
+
+type Bank = NonNullable<ReturnType<typeof useQuery<typeof api.stats.history>>>['bank']
+
+function BankCoverage({ bank }: { bank: Bank }) {
+  const seen = bank.filter((b) => b.seen > 0)
+  if (seen.length === 0) return null
+  return (
+    <section>
+      <h2 className="mb-3 text-base font-semibold">Questions seen</h2>
+      <div className="space-y-2 rounded-2xl border bg-card p-4">
+        {seen.map((b) => (
+          <div key={b.track} className="flex items-center justify-between gap-2 text-sm">
+            <TrackChip track={b.track} />
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {b.seen} of {b.total}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+type TopicQuiz = NonNullable<ReturnType<typeof useQuery<typeof api.stats.history>>>['topicQuizzes'][number]
+
+function TopicQuizList({ quizzes }: { quizzes: TopicQuiz[] }) {
+  if (quizzes.length === 0) return null
+  return (
+    <section>
+      <h2 className="mb-3 text-base font-semibold">Topic quizzes</h2>
+      <div className="overflow-hidden rounded-2xl border bg-card">
+        {quizzes.map((a) => (
+          <Link
+            key={a._id}
+            to="/results/$quizId"
+            params={{ quizId: a._id }}
+            className="flex items-center gap-4 border-b px-4 py-3 text-sm last:border-0 hover:bg-muted/50"
+          >
+            <span className="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-none sm:flex-row sm:items-center sm:gap-4">
+              <span className="font-medium sm:w-28 sm:shrink-0">
+                {formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })}
+              </span>
+              <TrackChip track={a.track} />
+            </span>
+            <span className="w-12 shrink-0 tabular-nums">{pct(a.score, a.total)}%</span>
+            <span className="hidden flex-1 text-muted-foreground tabular-nums sm:block">
+              {a.score}/{a.total} · {formatDuration(a.durationSec)}
+              {a.autoSubmitted ? ' · timed out' : ''}
+            </span>
+            <ArrowRightIcon className="ml-auto size-4 shrink-0 text-muted-foreground" />
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }
 
