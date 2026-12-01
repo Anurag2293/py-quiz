@@ -4,14 +4,18 @@ import { ArrowRightIcon, CalendarCheckIcon, ClockIcon, FlameIcon, ListChecksIcon
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../../../convex/_generated/api'
-import { QUESTIONS_PER_QUIZ, TRACKS } from '../../../convex/lib/tracks'
+import { QUESTIONS_PER_QUIZ, TRACKS, trackLabel } from '../../../convex/lib/tracks'
+import type { TrackId } from '../../../convex/lib/tracks'
 import { FullPageSpinner } from '@/components/Spinner'
 import { ScoreRing } from '@/components/ScoreRing'
 import { TrackChip } from '@/components/TrackChip'
 import { ButtonLink } from '@/components/ButtonLink'
 import { RetryButton } from '@/components/RetryButton'
+import { TopicQuizButton } from '@/components/TopicQuizButton'
 import { Button } from '@/components/ui/button'
 import { formatClock, formatDate, formatDuration, pct, streaks, useNow, useToday } from '@/lib/format'
+import { TRACK_COLORS } from '@/lib/tracks-ui'
+import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/_authed/')({ component: Dashboard })
 
@@ -46,9 +50,10 @@ function Dashboard() {
       </div>
 
       {running
-        ?.filter((r) => r.date !== today)
+        ?.filter((r) => r.date !== today || r.track)
         .map((r) => <EarlierRunningCard key={r._id} quiz={r} />)}
       <TodayCard quiz={quiz} timerMinutes={me.timerMinutes} />
+      <TopicCard timerMinutes={me.timerMinutes} />
       {history && <QuickStats history={history} today={today} />}
     </div>
   )
@@ -164,9 +169,46 @@ function TodayCard({ quiz, timerMinutes }: { quiz: QuizSummary; timerMinutes: nu
   )
 }
 
+function TopicCard({ timerMinutes }: { timerMinutes: number }) {
+  const [track, setTrack] = useState<TrackId>('pandas')
+  return (
+    <section className="rounded-2xl border bg-card p-5 sm:p-7">
+      <p className="text-sm font-medium text-primary">Practice one topic</p>
+      <h2 className="mt-1 text-xl font-semibold">
+        {QUESTIONS_PER_QUIZ} questions from a single track · {timerMinutes} minutes
+      </h2>
+      <p className="mt-2 max-w-xl text-sm text-muted-foreground">
+        Take as many as you like. Topic quizzes don't change your streak or daily scores, but questions you miss
+        come back in later quizzes.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {TRACKS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={track === t.id}
+            onClick={() => setTrack(t.id)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors hover:bg-accent/40',
+              track === t.id ? 'border-primary font-medium ring-1 ring-primary' : 'text-muted-foreground',
+            )}
+          >
+            <span className={cn('size-2 rounded-full', TRACK_COLORS[t.id]?.dot)} />
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <TopicQuizButton track={track} label={`Start ${trackLabel(track)} quiz`} className="mt-5" />
+    </section>
+  )
+}
+
 function EarlierRunningCard({ quiz }: { quiz: NonNullable<QuizSummary['latestRetry']> }) {
   const now = useNow(1000)
-  const label = quiz.attempt > 1 ? `Retry ${quiz.attempt - 1} of ${formatDate(quiz.date, { day: 'numeric', month: 'long' })}` : `The quiz for ${formatDate(quiz.date, { day: 'numeric', month: 'long' })}`
+  const label = quiz.track
+    ? `Your ${trackLabel(quiz.track)} quiz`
+    : quiz.attempt > 1
+      ? `Retry ${quiz.attempt - 1} of ${formatDate(quiz.date, { day: 'numeric', month: 'long' })}` : `The quiz for ${formatDate(quiz.date, { day: 'numeric', month: 'long' })}`
   return <RunningCard quiz={quiz} title={`${label} is still running`} now={now} />
 }
 

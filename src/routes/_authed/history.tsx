@@ -86,6 +86,9 @@ function HistoryPage() {
         <Link to="/" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary">
           Go to today's quiz <ArrowRightIcon className="size-4" />
         </Link>
+        <div className="mt-10 text-left">
+          <TopicQuizList quizzes={data.topicQuizzes} />
+        </div>
       </div>
     )
   }
@@ -203,7 +206,39 @@ function HistoryPage() {
           ))}
         </div>
       </section>
+
+      <TopicQuizList quizzes={data.topicQuizzes} />
     </div>
+  )
+}
+
+type TopicQuiz = NonNullable<ReturnType<typeof useQuery<typeof api.stats.history>>>['topicQuizzes'][number]
+
+function TopicQuizList({ quizzes }: { quizzes: TopicQuiz[] }) {
+  if (quizzes.length === 0) return null
+  return (
+    <section>
+      <h2 className="mb-3 text-base font-semibold">Topic quizzes</h2>
+      <div className="overflow-hidden rounded-2xl border bg-card">
+        {quizzes.map((a) => (
+          <Link
+            key={a._id}
+            to="/results/$quizId"
+            params={{ quizId: a._id }}
+            className="flex items-center gap-4 border-b px-4 py-3 text-sm last:border-0 hover:bg-muted/50"
+          >
+            <span className="w-28 shrink-0 font-medium">{formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+            <TrackChip track={a.track} className="shrink-0" />
+            <span className="w-12 tabular-nums">{pct(a.score, a.total)}%</span>
+            <span className="hidden flex-1 text-muted-foreground tabular-nums sm:block">
+              {a.score}/{a.total} · {formatDuration(a.durationSec)}
+              {a.autoSubmitted ? ' · timed out' : ''}
+            </span>
+            <ArrowRightIcon className="ml-auto size-4 text-muted-foreground" />
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }
 
