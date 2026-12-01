@@ -79,7 +79,9 @@ function HistoryPage() {
   if (attempts.length === 0) {
     return (
       <div className="mx-auto max-w-md py-20 text-center">
-        <h1 className="text-xl font-semibold">No quizzes yet</h1>
+        <h1 className="text-xl font-semibold">
+          {data.topicQuizzes.length ? 'No daily quizzes yet' : 'No quizzes yet'}
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Finish today's quiz and your scores, streaks and weakest tracks will appear here.
         </p>

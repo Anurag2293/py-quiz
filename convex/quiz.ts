@@ -45,7 +45,10 @@ async function rankTrack(
     const wrongA = ra.lastCorrect === false ? 0 : 1
     const wrongB = rb.lastCorrect === false ? 0 : 1
     if (wrongA !== wrongB) return wrongA - wrongB
-    return (ra.lastSeenAt ?? Date.parse(ra.lastSeenDate)) - (rb.lastSeenAt ?? Date.parse(rb.lastSeenDate))
+    if (ra.lastSeenAt !== undefined && rb.lastSeenAt !== undefined) return ra.lastSeenAt - rb.lastSeenAt
+    if (ra.lastSeenAt !== undefined) return 1
+    if (rb.lastSeenAt !== undefined) return -1
+    return ra.lastSeenDate.localeCompare(rb.lastSeenDate)
   })
 
   const chosen = new Set<Id<'questions'>>()
