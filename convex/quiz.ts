@@ -4,7 +4,7 @@ import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation, mutation, query } from './_generated/server'
 import type { MutationCtx, QueryCtx } from './_generated/server'
-import { QUESTIONS_PER_QUIZ, TRACKS, dateInTimezone, difficultyTargets } from './lib/tracks'
+import { QUESTIONS_PER_QUIZ, TRACKS, dateInTimezone, difficultyTargets, trackLabel } from './lib/tracks'
 import type { Difficulty, TrackId } from './lib/tracks'
 import { currentUser, requireUser } from './users'
 
@@ -303,8 +303,9 @@ export const startTopic = mutation({
     const now = Date.now()
     for (const q of running) if ((q.deadline ?? 0) + SUBMIT_GRACE_MS < now) await finalize(ctx, q, q.responses, true)
     const open = running.filter((q) => (q.deadline ?? 0) + SUBMIT_GRACE_MS >= now)
-    const sameTrack = open.find((q) => q.track === track && (q.deadline ?? 0) > now)
-    if (sameTrack) return sameTrack._id
+    const sameTrack = open.find((q) => q.track === track)
+    if (sameTrack && (sameTrack.deadline ?? 0) > now) return sameTrack._id
+    if (sameTrack) throw new Error(`Your last ${trackLabel(track)} quiz is still being submitted. Try again in a moment.`)
 
     const daily = await ensureDaily(ctx, user)
     const exclude = new Set([...daily.questionIds, ...open.flatMap((q) => q.questionIds)])

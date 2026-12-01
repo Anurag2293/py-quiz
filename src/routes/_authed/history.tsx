@@ -250,14 +250,18 @@ function TopicQuizList({ quizzes }: { quizzes: TopicQuiz[] }) {
             params={{ quizId: a._id }}
             className="flex items-center gap-4 border-b px-4 py-3 text-sm last:border-0 hover:bg-muted/50"
           >
-            <span className="w-28 shrink-0 font-medium">{formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-            <TrackChip track={a.track} className="shrink-0" />
-            <span className="w-12 tabular-nums">{pct(a.score, a.total)}%</span>
+            <span className="flex min-w-0 flex-1 flex-col items-start gap-1 sm:flex-none sm:flex-row sm:items-center sm:gap-4">
+              <span className="font-medium sm:w-28 sm:shrink-0">
+                {formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })}
+              </span>
+              <TrackChip track={a.track} />
+            </span>
+            <span className="w-12 shrink-0 tabular-nums">{pct(a.score, a.total)}%</span>
             <span className="hidden flex-1 text-muted-foreground tabular-nums sm:block">
               {a.score}/{a.total} · {formatDuration(a.durationSec)}
               {a.autoSubmitted ? ' · timed out' : ''}
             </span>
-            <ArrowRightIcon className="ml-auto size-4 text-muted-foreground" />
+            <ArrowRightIcon className="ml-auto size-4 shrink-0 text-muted-foreground" />
           </Link>
         ))}
       </div>
