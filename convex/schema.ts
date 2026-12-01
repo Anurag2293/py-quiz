@@ -73,6 +73,7 @@ export default defineSchema({
     questionId: v.id('questions'),
     track: trackValidator,
     lastSeenDate: v.string(),
+    lastSeenAt: v.optional(v.number()),
     timesSeen: v.number(),
     timesCorrect: v.number(),
     lastCorrect: v.optional(v.boolean()),

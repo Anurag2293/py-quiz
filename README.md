@@ -19,11 +19,11 @@ Stack: TanStack Start (React, Vite, Nitro), Clerk for auth, Convex for data, Ver
   order and with a fresh timer, as many times as she likes. Each retry gets its own results
   page. Only the first attempt counts toward streaks, scores, weakest tracks and the seen
   history that picks future questions.
-- **Topic quizzes.** The dashboard can also start a 30-question quiz from a single track, as
-  many times a day as she likes, on the same timer. Picks follow the same rules (unseen first,
-  then missed, then oldest) and skip today's daily questions. Topic quizzes update the seen
-  history, so a question missed there comes back later, but they don't count toward streaks,
-  daily scores or weakest tracks. Progress lists them separately.
+- **Topic quizzes.** The dashboard can also start a 30-question quiz from a single track, as many
+  times a day as she likes, on the same timer. Picks follow the same rules (unseen first, then
+  missed, then oldest) and skip today's daily questions, picking the daily quiz first if it doesn't
+  exist yet. Topic quizzes update the seen history, so a question missed there comes back later, but
+  they don't count toward streaks, daily scores or weakest tracks. Progress lists them separately.
 - **Review and progress.** Score, time taken, per-track breakdown, and every question with its
   correct answer and explanation. The Progress page shows streaks, scores over time, a 12-week
   calendar, weakest tracks, and how much of each track's bank she has seen.

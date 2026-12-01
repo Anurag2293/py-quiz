@@ -45,7 +45,7 @@ async function rankTrack(
     const wrongA = ra.lastCorrect === false ? 0 : 1
     const wrongB = rb.lastCorrect === false ? 0 : 1
     if (wrongA !== wrongB) return wrongA - wrongB
-    return ra.lastSeenDate.localeCompare(rb.lastSeenDate)
+    return ra.lastSeenDate.localeCompare(rb.lastSeenDate) || (ra.lastSeenAt ?? 0) - (rb.lastSeenAt ?? 0)
   })
 
   const chosen = new Set<Id<'questions'>>()
@@ -131,6 +131,7 @@ async function finalize(ctx: MutationCtx, quiz: Doc<'quizzes'>, responses: numbe
     if (row) {
       await ctx.db.patch(row._id, {
         lastSeenDate: quiz.date,
+        lastSeenAt: now,
         timesSeen: row.timesSeen + 1,
         timesCorrect: row.timesCorrect + (correct[i] ? 1 : 0),
         lastCorrect: correct[i],
@@ -141,6 +142,7 @@ async function finalize(ctx: MutationCtx, quiz: Doc<'quizzes'>, responses: numbe
         questionId: q._id,
         track: q.track,
         lastSeenDate: quiz.date,
+        lastSeenAt: now,
         timesSeen: 1,
         timesCorrect: correct[i] ? 1 : 0,
         lastCorrect: correct[i],
@@ -195,25 +197,30 @@ function summary(quiz: Doc<'quizzes'>) {
   }
 }
 
+async function ensureDaily(ctx: MutationCtx, user: Doc<'users'>) {
+  const date = dateInTimezone(Date.now(), user.timezone)
+  const [existing] = await quizzesOn(ctx, user._id, date)
+  if (existing) return existing
+
+  const questionIds = await pickQuestions(ctx, user._id)
+  if (questionIds.length === 0) throw new Error('The question bank is empty. Run the seed first.')
+  const quizId = await ctx.db.insert('quizzes', {
+    userId: user._id,
+    date,
+    questionIds,
+    status: 'ready',
+    responses: questionIds.map(() => []),
+    flagged: [],
+  })
+  return (await ctx.db.get(quizId))!
+}
+
 export const ensureToday = mutation({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx)
-    const date = dateInTimezone(Date.now(), user.timezone)
-    const [existing] = await quizzesOn(ctx, user._id, date)
-    if (existing) return { quizId: existing._id, date }
-
-    const questionIds = await pickQuestions(ctx, user._id)
-    if (questionIds.length === 0) throw new Error('The question bank is empty. Run the seed first.')
-    const quizId = await ctx.db.insert('quizzes', {
-      userId: user._id,
-      date,
-      questionIds,
-      status: 'ready',
-      responses: questionIds.map(() => []),
-      flagged: [],
-    })
-    return { quizId, date }
+    const daily = await ensureDaily(ctx, user)
+    return { quizId: daily._id, date: daily.date }
   },
 })
 
@@ -292,14 +299,13 @@ export const startTopic = mutation({
     const sameTrack = running.find((q) => q.track === track && (q.deadline ?? 0) > Date.now())
     if (sameTrack) return sameTrack._id
 
-    const date = dateInTimezone(Date.now(), user.timezone)
-    const [daily] = await quizzesOn(ctx, user._id, date)
-    const ranked = await rankTrack(ctx, user._id, track, QUESTIONS_PER_QUIZ, new Set(daily?.questionIds))
+    const daily = await ensureDaily(ctx, user)
+    const ranked = await rankTrack(ctx, user._id, track, QUESTIONS_PER_QUIZ, new Set(daily.questionIds))
     const questionIds = shuffle(ranked.chosen)
     if (questionIds.length === 0) throw new Error('This topic has no questions yet.')
     const quizId = await ctx.db.insert('quizzes', {
       userId: user._id,
-      date,
+      date: daily.date,
       track,
       questionIds,
       status: 'ready',
