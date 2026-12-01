@@ -300,11 +300,15 @@ export const startTopic = mutation({
       .query('quizzes')
       .withIndex('by_user_status', (q) => q.eq('userId', user._id).eq('status', 'in_progress'))
       .collect()
-    const sameTrack = running.find((q) => q.track === track && (q.deadline ?? 0) > Date.now())
+    const now = Date.now()
+    for (const q of running) if ((q.deadline ?? 0) <= now) await finalize(ctx, q, q.responses, true)
+    const live = running.filter((q) => (q.deadline ?? 0) > now)
+    const sameTrack = live.find((q) => q.track === track)
     if (sameTrack) return sameTrack._id
 
     const daily = await ensureDaily(ctx, user)
-    const ranked = await rankTrack(ctx, user._id, track, QUESTIONS_PER_QUIZ, new Set(daily.questionIds))
+    const exclude = new Set([...daily.questionIds, ...live.flatMap((q) => q.questionIds)])
+    const ranked = await rankTrack(ctx, user._id, track, QUESTIONS_PER_QUIZ, exclude)
     const questionIds = shuffle(ranked.chosen)
     if (questionIds.length === 0) throw new Error('This topic has no questions yet.')
     const quizId = await ctx.db.insert('quizzes', {
